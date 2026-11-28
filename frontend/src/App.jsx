@@ -11,6 +11,7 @@ import {
   Link,
   NavLink,
   useNavigate,
+  useSearchParams,
   useParams,
   Navigate
 } from 'react-router-dom';
@@ -678,7 +679,6 @@ function Checkout() {
   });
 
   const [method, setMethod] = useState('cod');
-  const [outcome, setOutcome] = useState('success');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -732,7 +732,7 @@ function Checkout() {
       const endpoint =
         method === 'cod'
           ? '/orders'
-          : '/payments/demo';
+          : '/payments/' + method;
 
       const body = {
         customer_name: form.customer_name.trim(),
@@ -740,9 +740,6 @@ function Checkout() {
         shipping_address: form.shipping_address.trim()
       };
 
-      if (method === 'demo') {
-        body.outcome = outcome;
-      }
 
       const response = await fetch(
         base.replace(/\/$/, '') + endpoint,
@@ -766,27 +763,13 @@ function Checkout() {
         );
       }
 
-      if (method === 'demo') {
-        const payment = result.data;
-
-        if (
-          payment.status !== 'paid' ||
-          payment.persisted !== true
-        ) {
-          setMessage(
-            payment.message ||
-              'Demo payment was not completed.'
-          );
-
-          return;
-        }
+      if (method === 'maya') {
+        window.location.assign(result.data.redirectUrl);
+        return;
       }
 
-      alert(
-        method === 'cod'
-          ? 'Demo order placed successfully!'
-          : 'Demo payment and order completed!'
-      );
+
+      alert('Demo order placed successfully!');
 
       navigate('/orders', { replace: true });
     } catch (e) {
@@ -844,7 +827,7 @@ function Checkout() {
                 minLength={2}
                 maxLength={120}
                 value={form.customer_name}
-                placeholder="Sample Customer"
+                placeholder="Your Name"
                 disabled={busy}
                 onChange={e =>
                   change(
@@ -864,7 +847,7 @@ function Checkout() {
                 minLength={7}
                 maxLength={30}
                 value={form.phone}
-                placeholder="09000000000"
+                placeholder="09*********"
                 disabled={busy}
                 onChange={e =>
                   change('phone', e.target.value)
@@ -873,7 +856,7 @@ function Checkout() {
             </label>
 
             <label>
-              Complete Delivery Address
+              Address
 
               <textarea
                 required
@@ -881,7 +864,7 @@ function Checkout() {
                 minLength={10}
                 maxLength={500}
                 value={form.shipping_address}
-                placeholder="Sample Street, Demo Barangay"
+                placeholder="You're Address"
                 disabled={busy}
                 onChange={e =>
                   change(
@@ -931,79 +914,20 @@ function Checkout() {
             <button
               type="button"
               disabled={busy}
-              aria-pressed={method === 'demo'}
-              className={
-                'payment-choice ' +
-                (method === 'demo'
-                  ? 'payment-selected'
-                  : '')
-              }
+              aria-pressed={method === 'maya'}
+              className={'payment-choice ' + (method === 'maya' ? 'payment-selected' : '')}
               onClick={() => {
-                setMethod('demo');
+                setMethod('maya');
                 setMessage('');
               }}
             >
-              <span className="payment-icon">
-                💳
-              </span>
-
               <span className="payment-details">
-                <strong>Demo Online Payment</strong>
-
-                <small>
-                  Academic payment simulator
-                </small>
+                <strong>Maya Sandbox</strong>
+                <small>Hosted checkout using test payment details</small>
               </span>
-
-              <span className="payment-radio">
-                {method === 'demo' ? '●' : '○'}
-              </span>
+              <span className="payment-radio">{method === 'maya' ? '●' : '○'}</span>
             </button>
 
-            {method === 'demo' && (
-              <div className="demo-payment-panel">
-                <span className="sandbox-badge">
-                  TEST MODE
-                </span>
-
-                <h3>Payment Simulator</h3>
-
-                <p>
-                  Select the payment result you want
-                  to demonstrate.
-                </p>
-
-                <label>
-                  Payment Result
-
-                  <select
-                    value={outcome}
-                    disabled={busy}
-                    onChange={e => {
-                      setOutcome(e.target.value);
-                      setMessage('');
-                    }}
-                  >
-                    <option value="success">
-                      Successful Payment
-                    </option>
-
-                    <option value="failed">
-                      Failed Payment
-                    </option>
-
-                    <option value="cancelled">
-                      Cancelled Payment
-                    </option>
-                  </select>
-                </label>
-
-                <p className="demo-notice">
-                  No real money will be charged.
-                  No card or banking details required.
-                </p>
-              </div>
-            )}
           </section>
 
           <section className="admin-panel">
@@ -1066,7 +990,7 @@ function Checkout() {
                 ? 'Processing...'
                 : method === 'cod'
                   ? 'Place Order →'
-                  : 'Simulate Payment →'}
+                  : 'Continue to Maya →'}
             </button>
 
             {message && (
@@ -1075,9 +999,6 @@ function Checkout() {
               </p>
             )}
 
-            <p className="checkout-security">
-              🔒 Academic demonstration only
-            </p>
           </section>
         </form>
       )}
@@ -1164,6 +1085,23 @@ function OrderList({ admin = false }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [filter, setFilter] = useState('all');
+
+  const [searchParams] = useSearchParams();
+  const returnedOrder = searchParams.get('mayaOrder');
+
+  async function checkPayment(id) {
+    setBusy(true);
+    setMessage('');
+    try {
+      const result = await api('/payments/maya/' + id + '/check', { method: 'POST' });
+      setData(await api(path));
+      setMessage('Maya payment status: ' + result.payment_status);
+    } catch (e) {
+      setMessage(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
 
   const orders = data || [];
 
@@ -1440,6 +1378,15 @@ function OrderList({ admin = false }) {
               Payment Status: {order.payment_status}
             </p>
 
+            {!admin && order.payment_method === 'maya' && order.payment_status === 'pending' && (
+              <>
+                {returnedOrder === order.id && <p>Check payment to verify your checkout result.</p>}
+                <button type="button" disabled={!online || busy} onClick={() => checkPayment(order.id)}>
+                  Check payment
+                </button>
+              </>
+            )}
+
             <h2>Order Tracking</h2>
 
             <OrderTracker status={order.status} />
@@ -1473,6 +1420,9 @@ function AdminOrders() {
 function AI() {
   const [prompt, setPrompt] = useState('');
   const [data, setData] = useState([]);
+  const [answer, setAnswer] = useState('');
+  const [source, setSource] = useState('');
+  const [model, setModel] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -1481,23 +1431,46 @@ function AI() {
   async function submit(e) {
     e.preventDefault();
 
+    if (!prompt.trim() || busy || !online) {
+      return;
+    }
+
     setBusy(true);
     setMessage('');
+    setAnswer('');
+    setSource('');
+    setModel('');
     setData([]);
 
     try {
       const result = await api('/ai/discover', {
         method: 'POST',
-        body: { prompt }
+        body: {
+          prompt: prompt.trim()
+        },
+        fullResponse: true
       });
 
-      setData(result);
+      const products = Array.isArray(result.data)
+        ? result.data
+        : [];
 
-      if (!result.length) {
-        setMessage('No matching hardware found.');
-      }
+      const meta = result.meta || {};
+
+      setData(products);
+      setSource(meta.source || 'unknown');
+      setModel(meta.model || '');
+
+      setAnswer(
+        meta.answer ||
+        meta.message ||
+        'No explanation was returned.'
+      );
+
     } catch (e) {
-      setMessage(e.message);
+      setMessage(
+        e.message || 'Unable to connect to the AI assistant.'
+      );
     } finally {
       setBusy(false);
     }
@@ -1513,56 +1486,166 @@ function AI() {
 
         <small>PCFORGE INTELLIGENCE</small>
 
-        <h1>Hardware Finder</h1>
+        <h1>AI Hardware Assistant</h1>
 
         <p>
-          Find computer components based on your needs.
+          Ask hardware questions and discover
+          components based on your needs.
         </p>
       </section>
 
       <section className="admin-panel">
         <form onSubmit={submit}>
           <label>
-            What are you looking for?
+            What would you like to know?
 
             <textarea
               required
-              rows="5"
+              rows={5}
               maxLength={500}
               value={prompt}
-              placeholder="Find a processor for gaming and school projects..."
+              disabled={busy}
+              placeholder="Ask about graphics cards, processors, gaming builds, or hardware recommendations..."
               onChange={e =>
                 setPrompt(e.target.value)
               }
             />
           </label>
 
-          <button disabled={!online || busy}>
-            {busy ? 'Searching...' : 'Find Hardware'}
+          <button
+            type="submit"
+            disabled={
+              !online ||
+              busy ||
+              !prompt.trim()
+            }
+            style={{ width: '100%' }}
+          >
+            {busy
+              ? 'AI is thinking...'
+              : '✦ Ask AI'}
           </button>
         </form>
 
-        {message && (
-          <p className="feedback" role="status">
-            {message}
+        <p style={{
+          fontSize: 13,
+          opacity: 0.8,
+          marginTop: 16
+        }}>
+          Ask computer hardware questions or get
+          recommendations based on available
+          products and your budget.
+        </p>
+
+        {!online && (
+          <p className="feedback">
+            Internet or network connection required.
           </p>
         )}
 
-        <p>
-          Recommendations are based on catalog rules,
-          available stock and your budget.
-        </p>
+        {busy && (
+          <div
+            role="status"
+            style={{
+              marginTop: 16,
+              padding: 16,
+              borderRadius: 14,
+              background: 'rgba(139,92,246,0.12)',
+              border: '1px solid rgba(139,92,246,0.3)'
+            }}
+          >
+            <strong>✦ Generating your answer...</strong>
+
+            <p>
+              Please wait while the AI analyzes
+              your question.
+            </p>
+          </div>
+        )}
+
+        {message && (
+          <p className="feedback" role="alert">
+            {message}
+          </p>
+        )}
       </section>
 
-      {data.length > 0 && (
-        <h2>Recommended Hardware</h2>
+      {answer && (
+        <section
+          className="admin-panel"
+          style={{
+            border: '1px solid rgba(139,92,246,0.45)',
+            background: 'rgba(139,92,246,0.08)'
+          }}
+          aria-live="polite"
+        >
+          <small style={{
+            color: '#b794f6',
+            fontWeight: 700
+          }}>
+            {source === 'ollama'
+              ? '✦ POWERED BY OLLAMA'
+              : source === 'catalog'
+                ? 'CATALOG FALLBACK'
+                : 'HARDWARE FINDER'}
+          </small>
+
+          <h2 style={{ marginTop: 12 }}>
+            {source === 'ollama'
+              ? 'AI Answer'
+              : 'Hardware Recommendations'}
+          </h2>
+
+          <div style={{
+            whiteSpace: 'pre-wrap',
+            overflowWrap: 'anywhere',
+            lineHeight: 1.8,
+            fontSize: 14
+          }}>
+            {answer}
+          </div>
+
+          {source === 'ollama' && (
+            <>
+              <p style={{
+                color: '#b794f6',
+                fontSize: 12,
+                marginTop: 18
+              }}>
+                AI Model: {model || 'Llama 3.2:3b'}
+              </p>
+
+              <small>
+                AI answers may contain mistakes.
+                Verify product specifications before
+                selecting components.
+              </small>
+            </>
+          )}
+
+          {source === 'catalog' && (
+            <p style={{
+              color: '#fbbf24',
+              fontSize: 13
+            }}>
+              Ollama is currently unavailable.
+              Showing catalog-based results instead.
+            </p>
+          )}
+        </section>
       )}
 
-      <section className="grid">
-        {data.map(p => (
-          <Card key={p.id} p={p} />
-        ))}
-      </section>
+      {data.length > 0 && (
+        <>
+          <h2>Recommended Hardware</h2>
+
+          <section className="grid">
+            {data.map(p => (
+              <Card key={p.id} p={p} />
+            ))}
+          </section>
+        </>
+      )}
 
       <Link to="/products">
         Use Standard Search →
@@ -2419,8 +2502,27 @@ export default function App() {
     <Context.Provider
       value={{ role, setRole, online }}
     >
-      <header>
-        <Link to="/">⚡ PCForge</Link>
+              <header>
+                <Link
+          to="/"
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "8px"
+          }}
+        >
+          <img
+            src="/icons/icon-192.png"
+            alt=""
+            width={32}
+            height={32}
+            style={{
+              objectFit: "contain",
+              borderRadius: "8px"
+            }}
+          />
+          PCForge
+        </Link>
 
         <div className="button-group">
           {role === 'admin' && (

@@ -1,31 +1,24 @@
+import { askOllama } from "./ollama.js";
+import * as maya from "./mayaSandbox.js";
 import "dotenv/config";
 import express from "express";
 import cors from "cors";
 import { createClient } from "@supabase/supabase-js";
-
 import {
   createDemoPayment,
-  simulatePayment,
+  simulatePayment
 } from "../demoPayment.js";
-
-// ==========================================
-// ENVIRONMENT CONFIGURATION
-// ==========================================
 
 const {
   SUPABASE_URL,
   SUPABASE_SERVICE_ROLE_KEY,
   FRONTEND_URL,
-  PORT,
+  PORT
 } = process.env;
 
 if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
   throw new Error("Configure backend .env first");
 }
-
-// ==========================================
-// SUPABASE DATABASE
-// ==========================================
 
 const db = createClient(
   SUPABASE_URL,
@@ -33,14 +26,10 @@ const db = createClient(
   {
     auth: {
       persistSession: false,
-      autoRefreshToken: false,
-    },
+      autoRefreshToken: false
+    }
   }
 );
-
-// ==========================================
-// EXPRESS SERVER
-// ==========================================
 
 const app = express();
 const api = express.Router();
@@ -53,7 +42,7 @@ const allowedOrigins = [
   ...(FRONTEND_URL || "")
     .split(",")
     .map(origin => origin.trim())
-    .filter(Boolean),
+    .filter(Boolean)
 ];
 
 app.use(
@@ -65,29 +54,24 @@ app.use(
       "PUT",
       "PATCH",
       "DELETE",
-      "OPTIONS",
+      "OPTIONS"
     ],
     allowedHeaders: [
       "Content-Type",
       "Authorization",
-      "Idempotency-Key",
-    ],
+      "Idempotency-Key"
+    ]
   })
 );
 
 app.use(express.json({ limit: "32kb" }));
-
 app.use("/api/v1", api);
-
-// ==========================================
-// RESPONSE HELPERS
-// ==========================================
 
 function ok(res, data, meta) {
   return res.json({
     success: true,
     data,
-    ...(meta ? { meta } : {}),
+    ...(meta ? { meta } : {})
   });
 }
 
@@ -96,8 +80,8 @@ function fail(res, status, code, message) {
     success: false,
     error: {
       code,
-      message,
-    },
+      message
+    }
   });
 }
 
@@ -115,10 +99,6 @@ async function get(query) {
 
   return data;
 }
-
-// ==========================================
-// AUTHENTICATION MIDDLEWARE
-// ==========================================
 
 const auth = wrap(async (req, res, next) => {
   const token = req.headers.authorization?.match(
@@ -185,21 +165,15 @@ const role = requiredRole => (req, res, next) => {
 const customer = role("customer");
 const admin = role("admin");
 
-// ==========================================
-// HEALTH CHECK
-// ==========================================
-
 app.get("/health", (req, res) => {
   return ok(res, {
     status: "ok",
     service: "PCForge API",
-    recommendationMode: "catalog",
+    recommendationMode: "ollama-with-catalog-fallback",
+    aiProvider: "ollama",
+    aiModel: process.env.OLLAMA_MODEL || "llama3.2:3b"
   });
 });
-
-// ==========================================
-// REGISTER
-// ==========================================
 
 api.post(
   "/auth/register",
@@ -224,14 +198,11 @@ api.post(
       await db.auth.admin.createUser({
         email: email.trim(),
         password,
-        email_confirm: true,
+        email_confirm: true
       });
 
     if (error) {
-      console.error(
-        "Registration error:",
-        error.code
-      );
+      console.error("Registration error:", error.code);
 
       return fail(
         res,
@@ -242,14 +213,10 @@ api.post(
     }
 
     return ok(res, {
-      id: data.user.id,
+      id: data.user.id
     });
   })
 );
-
-// ==========================================
-// LOGIN
-// ==========================================
 
 api.post(
   "/auth/login",
@@ -274,15 +241,15 @@ api.post(
       {
         auth: {
           persistSession: false,
-          autoRefreshToken: false,
-        },
+          autoRefreshToken: false
+        }
       }
     );
 
     const { data, error } =
       await client.auth.signInWithPassword({
         email: email.trim(),
-        password,
+        password
       });
 
     if (error || !data?.session) {
@@ -313,14 +280,10 @@ api.post(
 
     return ok(res, {
       token: data.session.access_token,
-      role: profile.role,
+      role: profile.role
     });
   })
 );
-
-// ==========================================
-// PUBLIC PRODUCT CATALOG
-// ==========================================
 
 api.get(
   "/products",
@@ -335,10 +298,7 @@ api.get(
         .trim()
         .slice(0, 80);
 
-      query = query.ilike(
-        "name",
-        `%${search}%`
-      );
+      query = query.ilike("name", `%${search}%`);
     }
 
     if (req.query.category) {
@@ -370,14 +330,10 @@ api.get(
 
     return ok(res, data, {
       page,
-      total: count,
+      total: count
     });
   })
 );
-
-// ==========================================
-// PRODUCT DETAILS
-// ==========================================
 
 api.get(
   "/products/:id",
@@ -404,10 +360,6 @@ api.get(
   })
 );
 
-// ==========================================
-// SHOPPING CART HELPER
-// ==========================================
-
 async function cart(userId) {
   const rows = await get(
     db
@@ -417,9 +369,7 @@ async function cart(userId) {
   );
 
   const total = rows.reduce((sum, item) => {
-    const price = Number(
-      item.products?.price || 0
-    );
+    const price = Number(item.products?.price || 0);
 
     return (
       sum +
@@ -429,29 +379,18 @@ async function cart(userId) {
 
   return {
     items: rows,
-    total: total / 100,
+    total: total / 100
   };
 }
-
-// ==========================================
-// GET SHOPPING CART
-// ==========================================
 
 api.get(
   "/cart",
   auth,
   customer,
   wrap(async (req, res) => {
-    return ok(
-      res,
-      await cart(req.user.id)
-    );
+    return ok(res, await cart(req.user.id));
   })
 );
-
-// ==========================================
-// UPDATE SHOPPING CART
-// ==========================================
 
 api.put(
   "/cart/:id",
@@ -508,27 +447,20 @@ api.put(
         db.from("cart_items").upsert({
           user_id: req.user.id,
           product_id: productId,
-          quantity,
+          quantity
         })
       );
     }
 
-    return ok(
-      res,
-      await cart(req.user.id)
-    );
+    return ok(res, await cart(req.user.id));
   })
 );
-
-// ==========================================
-// CHECKOUT VALIDATION
-// ==========================================
 
 function checkoutInput(req) {
   const {
     customer_name,
     phone,
-    shipping_address,
+    shipping_address
   } = req.body || {};
 
   const key = req.get("Idempotency-Key");
@@ -556,13 +488,9 @@ function checkoutInput(req) {
     p_idempotency_key: key,
     p_customer_name: customer_name.trim(),
     p_phone: phone.trim(),
-    p_shipping_address: shipping_address.trim(),
+    p_shipping_address: shipping_address.trim()
   };
 }
-
-// ==========================================
-// ORDER ERROR HANDLER
-// ==========================================
 
 function orderError(res, error) {
   const messages = {
@@ -578,7 +506,7 @@ function orderError(res, error) {
     PAYMENT_METHOD_CONFLICT:
       "This checkout key belongs to another payment method.",
     PAYMENT_RECORD_NOT_FOUND:
-      "Payment record not found.",
+      "Payment record not found."
   };
 
   if (!Object.hasOwn(messages, error.message)) {
@@ -588,7 +516,7 @@ function orderError(res, error) {
   const status = [
     "INVALID_AMOUNT",
     "INVALID_REQUEST",
-    "INVALID_DELIVERY_INFORMATION",
+    "INVALID_DELIVERY_INFORMATION"
   ].includes(error.message)
     ? 422
     : 409;
@@ -601,9 +529,281 @@ function orderError(res, error) {
   );
 }
 
-// ==========================================
-// CUSTOMER ORDER HISTORY
-// ==========================================
+async function applyMayaResult(order, status) {
+  if (!status) return order;
+
+  return get(
+    db.rpc("pcforge_settle_maya", {
+      p_order_id: order.id,
+      p_result: status
+    })
+  );
+}
+
+api.post(
+  "/payments/maya",
+  auth,
+  customer,
+  wrap(async (req, res) => {
+    const settings = maya.config();
+
+    if (!settings) {
+      return fail(
+        res,
+        503,
+        "MAYA_NOT_CONFIGURED",
+        "Maya Sandbox is not configured."
+      );
+    }
+
+    const input = checkoutInput(req);
+
+    if (!input) {
+      return fail(
+        res,
+        422,
+        "VALIDATION",
+        "Delivery details and Idempotency-Key are required."
+      );
+    }
+
+    const { data: order, error } = await db.rpc(
+      "pcforge_place_order",
+      {
+        ...input,
+        p_method: "maya"
+      }
+    );
+
+    if (error) {
+      return orderError(res, error);
+    }
+
+    if (order.payment_status !== "pending") {
+      return fail(
+        res,
+        409,
+        "PAYMENT_CLOSED",
+        "This payment attempt is closed. Check Orders for its result."
+      );
+    }
+
+    if (order.maya_checkout_url) {
+      return ok(res, {
+        redirectUrl: order.maya_checkout_url
+      });
+    }
+
+    const claimed = await get(
+      db
+        .from("orders")
+        .update({ maya_start_claimed: true })
+        .eq("id", order.id)
+        .eq("maya_start_claimed", false)
+        .eq("payment_status", "pending")
+        .select("id")
+        .maybeSingle()
+    );
+
+    if (!claimed) {
+      return fail(
+        res,
+        409,
+        "MAYA_CHECK_PENDING",
+        "Checkout was already started. Open Orders to check its status."
+      );
+    }
+
+    let checkout;
+
+    try {
+      checkout = await maya.createCheckout(
+        order,
+        settings
+      );
+    } catch (error) {
+      if (
+        [400, 401, 403, 422].includes(
+          error.gatewayStatus
+        )
+      ) {
+        await applyMayaResult(order, "failed");
+
+        return fail(
+          res,
+          502,
+          "MAYA_REJECTED",
+          error.message +
+            " Check the sandbox configuration and start a new order."
+        );
+      }
+
+      return fail(
+        res,
+        502,
+        "MAYA_UNAVAILABLE",
+        "Could not confirm checkout creation. Check Orders before trying again."
+      );
+    }
+
+    await get(
+      db
+        .from("orders")
+        .update({
+          maya_checkout_id: checkout.id,
+          maya_checkout_url: checkout.url
+        })
+        .eq("id", order.id)
+    );
+
+    return ok(res, {
+      redirectUrl: checkout.url
+    });
+  })
+);
+
+api.post(
+  "/payments/maya/:id/check",
+  auth,
+  customer,
+  wrap(async (req, res) => {
+    const settings = maya.config();
+
+    if (!settings) {
+      return fail(
+        res,
+        503,
+        "MAYA_NOT_CONFIGURED",
+        "Maya Sandbox is not configured."
+      );
+    }
+
+    const order = await get(
+      db
+        .from("orders")
+        .select("*")
+        .eq("id", req.params.id)
+        .eq("user_id", req.user.id)
+        .eq("payment_method", "maya")
+        .maybeSingle()
+    );
+
+    if (!order) {
+      return fail(
+        res,
+        404,
+        "NOT_FOUND",
+        "Payment order not found."
+      );
+    }
+
+    if (order.payment_status !== "pending") {
+      return ok(res, {
+        payment_status: order.payment_status
+      });
+    }
+
+    try {
+      const updated = await applyMayaResult(
+        order,
+        await maya.verifyPayment(order, settings)
+      );
+
+      return ok(res, {
+        payment_status: updated.payment_status
+      });
+    } catch (error) {
+      console.warn(
+        "Maya payment verification failed:",
+        error.message
+      );
+
+      return fail(
+        res,
+        502,
+        "MAYA_VERIFY_FAILED",
+        "Payment could not be verified. Try Check payment again."
+      );
+    }
+  })
+);
+
+api.post(
+  "/webhooks/maya",
+  wrap(async (req, res) => {
+    const event = maya.webhookReference(
+      req.body,
+      req.headers
+    );
+
+    if (event === null) {
+      return fail(
+        res,
+        401,
+        "INVALID_SIGNATURE",
+        "Maya webhook signature or timestamp is invalid."
+      );
+    }
+
+    if (!event.reference && !event.checkoutId) {
+      return ok(res, {
+        acknowledged: true
+      });
+    }
+
+    const settings = maya.config();
+
+    if (!settings) {
+      return fail(
+        res,
+        503,
+        "MAYA_NOT_CONFIGURED",
+        "Maya Sandbox is not configured."
+      );
+    }
+
+    const order = await get(
+      db
+        .from("orders")
+        .select("*")
+        .eq(
+          event.reference ? "id" : "maya_checkout_id",
+          event.reference ?? event.checkoutId
+        )
+        .eq("payment_method", "maya")
+        .maybeSingle()
+    );
+
+    if (order?.payment_status === "pending") {
+      const result = await maya.verifyPayment(
+        order,
+        settings
+      );
+
+      if (!result) {
+        return fail(
+          res,
+          503,
+          "MAYA_STATUS_PENDING",
+          "Final payment status not available yet."
+        );
+      }
+
+      await applyMayaResult(order, result);
+    }
+
+    if (order) {
+      console.info(
+        "Maya webhook acknowledged for order",
+        order.id
+      );
+    }
+
+    return ok(res, {
+      acknowledged: true
+    });
+  })
+);
 
 api.get(
   "/orders",
@@ -618,17 +818,13 @@ api.get(
         )
         .eq("user_id", req.user.id)
         .order("created_at", {
-          ascending: false,
+          ascending: false
         })
     );
 
     return ok(res, orders);
   })
 );
-
-// ==========================================
-// CASH ON DELIVERY - DEMONSTRATION
-// ==========================================
 
 api.post(
   "/orders",
@@ -668,11 +864,6 @@ api.post(
   })
 );
 
-// ==========================================
-// DEMO ONLINE PAYMENT
-// NO REAL MONEY OR CHARGES
-// ==========================================
-
 api.post(
   "/payments/demo",
   auth,
@@ -683,7 +874,7 @@ api.post(
     const allowedOutcomes = [
       "success",
       "failed",
-      "cancelled",
+      "cancelled"
     ];
 
     if (!allowedOutcomes.includes(outcome)) {
@@ -696,9 +887,7 @@ api.post(
     }
 
     if (outcome !== "success") {
-      const currentCart = await cart(
-        req.user.id
-      );
+      const currentCart = await cart(req.user.id);
 
       if (!currentCart.items.length) {
         return fail(
@@ -734,11 +923,10 @@ api.post(
         ...result,
         simulation: true,
         persisted: false,
-
         message:
           outcome === "failed"
             ? "Demo payment failed. Please try again."
-            : "Demo payment cancelled.",
+            : "Demo payment cancelled."
       });
     }
 
@@ -767,15 +955,10 @@ api.post(
       status: "paid",
       simulation: true,
       persisted: true,
-      message:
-        "Demo payment completed successfully.",
+      message: "Demo payment completed successfully."
     });
   })
 );
-
-// ==========================================
-// ADMIN ORDER MANAGEMENT
-// ==========================================
 
 api.get(
   "/admin/orders",
@@ -789,17 +972,13 @@ api.get(
           "*, order_items(*, products(name, image_url, category))"
         )
         .order("created_at", {
-          ascending: false,
+          ascending: false
         })
     );
 
     return ok(res, orders);
   })
 );
-
-// ==========================================
-// ADMIN UPDATE ORDER STATUS
-// ==========================================
 
 api.patch(
   "/admin/orders/:id/status",
@@ -810,7 +989,7 @@ api.patch(
       pending: "confirmed",
       confirmed: "preparing",
       preparing: "shipped",
-      shipped: "delivered",
+      shipped: "delivered"
     };
 
     const { status } = req.body || {};
@@ -833,10 +1012,7 @@ api.patch(
     }
 
     if (
-      !Object.hasOwn(
-        transitions,
-        order.status
-      ) ||
+      !Object.hasOwn(transitions, order.status) ||
       transitions[order.status] !== status
     ) {
       return fail(
@@ -849,10 +1025,9 @@ api.patch(
 
     const updates = {
       status,
-      updated_at: new Date().toISOString(),
+      updated_at: new Date().toISOString()
     };
 
-    // Simulated COD orders only.
     if (
       status === "delivered" &&
       order.payment_method === "cod"
@@ -883,10 +1058,6 @@ api.patch(
   })
 );
 
-// ==========================================
-// PRODUCT VALIDATION
-// ==========================================
-
 function productInput(body = {}) {
   const {
     name,
@@ -895,7 +1066,7 @@ function productInput(body = {}) {
     stock,
     description = "",
     image_url = "",
-    active = true,
+    active = true
   } = body || {};
 
   if (
@@ -921,13 +1092,9 @@ function productInput(body = {}) {
     stock,
     description,
     image_url,
-    active,
+    active
   };
 }
-
-// ==========================================
-// ADMIN GET ALL PRODUCTS
-// ==========================================
 
 api.get(
   "/admin/products",
@@ -939,17 +1106,13 @@ api.get(
         .from("products")
         .select("*")
         .order("id", {
-          ascending: true,
+          ascending: true
         })
     );
 
     return ok(res, products);
   })
 );
-
-// ==========================================
-// ADMIN ADD PRODUCT
-// ==========================================
 
 api.post(
   "/admin/products",
@@ -978,10 +1141,6 @@ api.post(
     return ok(res, result);
   })
 );
-
-// ==========================================
-// ADMIN EDIT PRODUCT
-// ==========================================
 
 api.put(
   "/admin/products/:id",
@@ -1021,10 +1180,6 @@ api.put(
   })
 );
 
-// ==========================================
-// ADMIN DEACTIVATE PRODUCT
-// ==========================================
-
 api.delete(
   "/admin/products/:id",
   auth,
@@ -1034,7 +1189,7 @@ api.delete(
       db
         .from("products")
         .update({
-          active: false,
+          active: false
         })
         .eq("id", req.params.id)
         .select()
@@ -1053,11 +1208,6 @@ api.delete(
   })
 );
 
-// ==========================================
-// HARDWARE RECOMMENDATION ENGINE
-// LOCAL RULE-BASED CATALOG MODE
-// ==========================================
-
 function extractBudget(prompt) {
   const question = prompt.toLowerCase();
 
@@ -1066,9 +1216,7 @@ function extractBudget(prompt) {
 
     /(?:₱|php\s*)(\d[\d,]*(?:\.\d+)?)\s*(k\b)?/i,
 
-    /(\d[\d,]*(?:\.\d+)?)\s*(k\b)?\s*(?:below|budget|maximum|max|pesos)/i,
-
-    /\b(\d{4,}(?:\.\d+)?|\d{1,3}(?:,\d{3})+)\b/i,
+    /(\d[\d,]*(?:\.\d+)?)\s*(k\b)?\s*(?:below|budget|maximum|max|pesos)/i
   ];
 
   for (const pattern of patterns) {
@@ -1097,7 +1245,6 @@ function extractBudget(prompt) {
 
 function recommendHardware(products, prompt) {
   const question = prompt.toLowerCase();
-
   const budget = extractBudget(question);
 
   const keywords = {
@@ -1105,64 +1252,54 @@ function recommendHardware(products, prompt) {
       "cpu",
       "processor",
       "ryzen",
-      "intel",
+      "intel"
     ],
-
     GPU: [
       "gpu",
       "graphics",
       "rtx",
       "video card",
-      "radeon",
+      "radeon"
     ],
-
     RAM: [
       "ram",
       "memory",
       "ddr4",
-      "ddr5",
+      "ddr5"
     ],
-
     Motherboard: [
       "motherboard",
       "mainboard",
-      "b550",
+      "b550"
     ],
-
     Storage: [
       "storage",
       "ssd",
       "nvme",
-      "hard drive",
+      "hard drive"
     ],
-
     PSU: [
       "psu",
-      "power supply",
+      "power supply"
     ],
-
     Case: [
       "case",
-      "chassis",
+      "chassis"
     ],
-
     Cooling: [
       "cooler",
       "cooling",
-      "fan",
+      "fan"
     ],
-
     Peripherals: [
       "keyboard",
       "mouse",
       "monitor",
-      "headset",
-    ],
+      "headset"
+    ]
   };
 
-  const requestedCategories = Object.entries(
-    keywords
-  )
+  const requestedCategories = Object.entries(keywords)
     .filter(([category, words]) =>
       words.some(word => {
         const escaped = word.replace(
@@ -1192,9 +1329,7 @@ function recommendHardware(products, prompt) {
     .filter(product => {
       return (
         requestedCategories.length === 0 ||
-        requestedCategories.includes(
-          product.category
-        )
+        requestedCategories.includes(product.category)
       );
     });
 
@@ -1203,7 +1338,7 @@ function recommendHardware(products, prompt) {
     "games",
     "valorant",
     "roblox",
-    "fps",
+    "fps"
   ].some(word => question.includes(word));
 
   const school = [
@@ -1212,17 +1347,14 @@ function recommendHardware(products, prompt) {
     "coding",
     "programming",
     "capstone",
-    "office",
+    "office"
   ].some(word => question.includes(word));
 
   function score(product) {
     let points = 0;
-
     const category = product.category;
 
-    if (
-      requestedCategories.includes(category)
-    ) {
+    if (requestedCategories.includes(category)) {
       points += 20;
     }
 
@@ -1267,7 +1399,6 @@ function recommendHardware(products, prompt) {
   });
 
   const recommendations = [];
-
   let remainingBudget = budget;
 
   for (const product of available) {
@@ -1279,7 +1410,6 @@ function recommendHardware(products, prompt) {
 
     if (price <= remainingBudget) {
       recommendations.push(product);
-
       remainingBudget -= price;
     }
   }
@@ -1287,9 +1417,7 @@ function recommendHardware(products, prompt) {
   return recommendations;
 }
 
-// ==========================================
-// HARDWARE FINDER API
-// ==========================================
+let aiBusy = false;
 
 api.post(
   "/ai/discover",
@@ -1312,10 +1440,6 @@ api.post(
     try {
       const startedAt = Date.now();
 
-      console.log(
-        "PCForge catalog recommendation started"
-      );
-
       const products = await get(
         db
           .from("products")
@@ -1323,32 +1447,127 @@ api.post(
           .eq("active", true)
           .gt("stock", 0)
           .order("id", {
-            ascending: true,
+            ascending: true
           })
           .limit(100)
       );
 
-      if (!products.length) {
-        return ok(res, [], {
-          source: "catalog",
-          mode: "rule-based",
-          message: "No available products.",
-        });
-      }
+      const budget = extractBudget(prompt);
 
-      const recommendations =
-        recommendHardware(
+      const availableProducts = products.filter(product => {
+        const price = Number(product.price);
+
+        return (
+          Number(product.stock) > 0 &&
+          Number.isFinite(price) &&
+          price >= 0 &&
+          price <= budget
+        );
+      });
+
+      let recommendations = [];
+      let answer = "";
+      let source = "ollama";
+      let mode = "ai";
+      let total = 0;
+
+      try {
+        if (aiBusy) {
+          throw new Error("AI is processing another request");
+        }
+
+        aiBusy = true;
+
+        let result;
+
+        try {
+          console.log("Connecting to Ollama AI...");
+
+          result = await askOllama(
+            prompt.trim(),
+            availableProducts
+          );
+        } finally {
+          aiBusy = false;
+        }
+
+        if (
+          !result ||
+          typeof result.answer !== "string" ||
+          !result.answer.trim()
+        ) {
+          throw new Error("Invalid AI response");
+        }
+
+        const selectedIds = new Set();
+
+        const productIds = Array.isArray(result.productIds)
+          ? result.productIds
+          : [];
+
+        for (const id of productIds) {
+          const product = availableProducts.find(
+            p => String(p.id) === String(id)
+          );
+
+          if (!product) {
+            continue;
+          }
+
+          if (selectedIds.has(String(product.id))) {
+            continue;
+          }
+
+          const price = Number(product.price);
+
+          if (total + price > budget) {
+            continue;
+          }
+
+          recommendations.push(product);
+
+          selectedIds.add(String(product.id));
+
+          total += price;
+
+          if (recommendations.length >= 3) {
+            break;
+          }
+        }
+
+        answer = result.answer.trim();
+
+        console.log("Ollama AI response successful");
+
+      } catch (error) {
+        console.warn(
+          "Ollama unavailable:",
+          error.message
+        );
+
+        source = "catalog";
+        mode = "rule-based";
+
+        recommendations = recommendHardware(
           products,
           prompt.trim()
         );
 
-      const total = recommendations.reduce(
-        (sum, product) =>
-          sum + Number(product.price),
-        0
-      );
+        total = recommendations.reduce(
+          (sum, product) =>
+            sum + Number(product.price),
+          0
+        );
 
-      const budget = extractBudget(prompt);
+        answer = recommendations.length
+          ? "AI is temporarily unavailable. Here are recommendations based on our product catalog."
+          : "AI is temporarily unavailable and no matching products were found.";
+      }
+
+      console.log(
+        "Recommendation source:",
+        source
+      );
 
       console.log(
         "Recommendations found:",
@@ -1362,17 +1581,19 @@ api.post(
       );
 
       return ok(res, recommendations, {
-        source: "catalog",
-        mode: "rule-based",
-
-        budget: Number.isFinite(budget)
-          ? budget
-          : null,
-
-        total,
-
-        message:
-          "Recommendations generated using catalog rules.",
+        source,
+        mode,
+        answer,
+        message: answer,
+        model:
+          source === "ollama"
+            ? process.env.OLLAMA_MODEL || "llama3.2:3b"
+            : null,
+        budget:
+          Number.isFinite(budget)
+            ? budget
+            : null,
+        total
       });
 
     } catch (error) {
@@ -1381,7 +1602,7 @@ api.post(
         {
           name: error.name,
           code: error.code,
-          message: error.message,
+          message: error.message
         }
       );
 
@@ -1395,10 +1616,6 @@ api.post(
   })
 );
 
-// ==========================================
-// ROUTE NOT FOUND
-// ==========================================
-
 app.use((req, res) => {
   return fail(
     res,
@@ -1408,17 +1625,13 @@ app.use((req, res) => {
   );
 });
 
-// ==========================================
-// GLOBAL ERROR HANDLER
-// ==========================================
-
 app.use((error, req, res, next) => {
   console.error("PCForge API Error:", {
     name: error.name,
     code: error.code,
     message: error.message,
     details: error.details,
-    hint: error.hint,
+    hint: error.hint
   });
 
   if (res.headersSent) {
@@ -1451,10 +1664,6 @@ app.use((error, req, res, next) => {
   );
 });
 
-// ==========================================
-// START SERVER
-// ==========================================
-
 const serverPort = Number(PORT) || 3000;
 
 app.listen(serverPort, () => {
@@ -1464,15 +1673,17 @@ app.listen(serverPort, () => {
   console.log("=================================");
   console.log("Status: ONLINE");
   console.log(`Port: ${serverPort}`);
-  console.log(
-    `URL: http://localhost:${serverPort}`
-  );
+  console.log(`URL: http://localhost:${serverPort}`);
   console.log("Database: Supabase configured");
   console.log("Authentication: Enabled");
   console.log("Inventory: Enabled");
   console.log("Order Management: Enabled");
   console.log("Demo Payments: Enabled");
-  console.log("Hardware Finder: Catalog Mode");
+  console.log("Hardware Finder: Ollama AI");
+  console.log(
+    `AI Model: ${process.env.OLLAMA_MODEL || "llama3.2:3b"}`
+  );
+  console.log("Catalog Fallback: Enabled");
   console.log("=================================");
   console.log("");
 });

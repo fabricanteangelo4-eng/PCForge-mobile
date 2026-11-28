@@ -4,5 +4,5 @@ dist/
 .env.*
 !.env.example
 *.log
-.vercel/
+.netlify/
 .DS_Store
