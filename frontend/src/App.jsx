@@ -2466,7 +2466,6 @@ export default function App() {
     sessionStorage.removeItem('role');
 
     setRole('');
-
     navigate('/login');
   }
 
@@ -2502,26 +2501,30 @@ export default function App() {
     <Context.Provider
       value={{ role, setRole, online }}
     >
-              <header>
-                <Link
+      <header>
+        <Link
           to="/"
+          className="pcforge-brand"
           style={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: "8px"
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '10px',
+            textDecoration: 'none'
           }}
         >
           <img
-            src="/icons/icon-192.png"
-            alt=""
-            width={32}
-            height={32}
+            src="/icons/icon-192.png?v=2"
+            alt="PCForge Logo"
+            width={36}
+            height={36}
             style={{
-              objectFit: "contain",
-              borderRadius: "8px"
+              objectFit: 'contain',
+              borderRadius: '8px',
+              flexShrink: 0
             }}
           />
-          PCForge
+
+          <span>PCForge</span>
         </Link>
 
         <div className="button-group">

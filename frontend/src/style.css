@@ -1183,3 +1183,22 @@ aside {
   border-color: #a78bfa;
   color: #ffffff;
 }
+.pcforge-brand {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 10px !important;
+  text-decoration: none !important;
+}
+
+.pcforge-brand img {
+  width: 36px !important;
+  height: 36px !important;
+  object-fit: contain !important;
+  border-radius: 8px;
+}
+
+.pcforge-brand::before,
+.pcforge-brand::after {
+  content: none !important;
+  display: none !important;
+}
